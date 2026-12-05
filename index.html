@@ -1234,12 +1234,12 @@ const bucketOf=k=>Math.round(Math.log(k)/Math.log(LAY.BUCKET)),kOfB=b=>Math.exp(
 function fprint(t){const q=t+(quizOn()?3:0);if(FP[q])return FP[q];
  if(t===lastLvl)for(let i=0;i<els.length;i++){const e=els[i];if(e&&!e.hidden&&e.firstChild){const w=e.firstChild.offsetWidth,h=e.firstChild.offsetHeight;if(w>8&&h>8){lsFall=false;return FP[q]=[w,h]}}}
  lsFall=true;return LAY.FALL[t]}
-function layoutFor(k){
+function layoutRaw(k){
  const kq=kOfB(bucketOf(k)),tier=tierOf(k),fp=fprint(tier),w=fp[0],h=fp[1],W=w+LAY.GAP,H=h+LAY.GAP,cs=Math.max(W,H),cap=LAY.CAP*w,n=D.length,dy0=7+h/2;
  const tx=new Float32Array(n),ty=new Float32Array(n),px=new Float32Array(n),py=new Float32Array(n),gr=new Map(),key=(a,b)=>a*100003+b;
  const add=(i,x,y)=>{px[i]=x;py[i]=y;const q=key(Math.floor(x/cs),Math.floor(y/cs)),a=gr.get(q);if(a)a.push(i);else gr.set(q,[i])};
  const each=(x,y,r,f)=>{const gx=Math.floor(x/cs),gy=Math.floor(y/cs);for(let a=gx-r;a<=gx+r;a++)for(let b=gy-r;b<=gy+r;b++){const c=gr.get(key(a,b));if(c)for(let j=0;j<c.length;j++)f(c[j])}};
- const free=(x,y)=>{let ok=true;each(x,y,1,j=>{if(Math.abs(px[j]-x)<W-.01&&Math.abs(py[j]-y)<H-.01)ok=false});return ok};
+ const free=(x,y)=>{const gx=Math.floor(x/cs),gy=Math.floor(y/cs);for(let a=gx-1;a<=gx+1;a++)for(let b=gy-1;b<=gy+1;b++){const c=gr.get(a*100003+b);if(c)for(let j=0;j<c.length;j++){const m=c[j];if(Math.abs(px[m]-x)<W-.01&&Math.abs(py[m]-y)<H-.01)return false}}return true};
  const ovl=(x,y)=>{let s=0;each(x,y,1,j=>{const a=W-Math.abs(px[j]-x),b=H-Math.abs(py[j]-y);if(a>0&&b>0)s+=a*b});return s};
  const R=Math.ceil((cap+W)/cs)+1;
  for(const i of LORD){if(!shown(i))continue;
@@ -1247,14 +1247,19 @@ function layoutFor(k){
   if(free(cx,cy)){add(i,cx,cy);continue}
   const bl=[];each(cx,cy,R,j=>{const d=Math.hypot(px[j]-cx,py[j]-cy);if(d<=cap+W)bl.push([d,j])});
   bl.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);bl.length=Math.min(bl.length,LAY.NB);
-  let fx=0,fy=0,fd=1e9,hasF=false,bx=cx,by=cy,bd=0;const base=ovl(cx,cy);let bo=base;
+  let fx=0,fy=0,fd=1e9,hasF=false,bx=cx,by=cy,bd=0;const base=ovl(cx,cy),nf=[];let bo=base;
   const tryC=(x,y)=>{const d=Math.hypot(x-cx,y-cy);if(d>cap||d<.001)return;
    if(free(x,y)){if(d<fd-1e-6||(Math.abs(d-fd)<1e-6&&(x<fx||(x===fx&&y<fy)))){fd=d;fx=x;fy=y;hasF=true}}
-   else if(!hasF){const o=ovl(x,y);if(o<bo-1e-6||(Math.abs(o-bo)<1e-6&&bo<base&&d<bd)){bo=o;bx=x;by=y;bd=d}}};
+   else if(!hasF)nf.push(x,y,d)};   // overlap is only measured for stuck markers, after all free spots were tried
   for(const[,j]of bl){const X=px[j],Y=py[j];for(const s of[-1,1]){tryC(X+s*W,cy);tryC(X+s*W,Y);tryC(cx,Y+s*H);tryC(X,Y+s*H);for(const u of[-1,1])tryC(X+s*W,Y+u*H)}}
+  if(!hasF)for(let q=0;q<nf.length;q+=3){const o=ovl(nf[q],nf[q+1]),d=nf[q+2];if(o<bo-1e-6||(Math.abs(o-bo)<1e-6&&bo<base&&d<bd)){bo=o;bx=nf[q];by=nf[q+1];bd=d}}
   let x=cx,y=cy;if(hasF){x=fx;y=fy}else if(bo<=base*(1-LAY.MINGAIN)){x=bx;y=by}
   add(i,x,y);tx[i]=x-cx;ty[i]=y-cy}
  return{tx,ty,tier,kq,w,h}}
+const LC=new Map();   // solved layouts, keyed by zoom bucket + size tier + which markers are shown: zooming back and forth is instant
+function layoutFor(k){const t=tierOf(k),fp=fprint(t);let h=0,c=0;for(let i=0;i<D.length;i++)if(shown(i)){h=(h*31+i+1)|0;c++}
+ const key=bucketOf(k)+'|'+t+'|'+fp[0]+'x'+fp[1]+'|'+c+'|'+h,hit=LC.get(key);if(hit){LC.delete(key);LC.set(key,hit);return hit}
+ const L=layoutRaw(k);LC.set(key,L);if(LC.size>14)LC.delete(LC.keys().next().value);return L}
 const pinTf=i=>'scale('+INV+')'+((OX[i]||OY[i])?' translate('+OX[i].toFixed(2)+'px,'+OY[i].toFixed(2)+'px)':'');
 function applyPin(i){const e=els[i];if(!e)return;e.style.transform=pinTf(i);const x=OX[i],y=OY[i],len=Math.hypot(x,y);
  if(len<1){if(e._ld)e._ld.style.display='none';return}
@@ -1274,7 +1279,9 @@ function solveNow(){if(typeof T==='undefined'||!T||!(T.k>0))return;clearTimeout(
   if(!PL[i]||rm)snapPin(i);else if(Math.abs(OX[i]-TX[i])>.05||Math.abs(OY[i]-TY[i])>.05)lmv.add(i)}
  if(lmv.size&&!lraf)lraf=requestAnimationFrame(lframe);
  window.__pl={ms:lsDur,k:T.k,tier:L.tier,w:L.w,h:L.h,fallback:lsFall,calls:((window.__pl&&window.__pl.calls)||0)+1}}
-function layoutSoon(){if(typeof T==='undefined'||!T||!(T.k>0))return;if(bucketOf(T.k)===lsK&&tierOf(T.k)===lsT)return;   // re-solve only when zoom moved >3% or the size tier changed
+function layoutSoon(){if(typeof T==='undefined'||!T||!(T.k>0))return;if(bucketOf(T.k)===lsK&&tierOf(T.k)===lsT)return;
+ if(gest&&lsDur>12&&matchMedia('(pointer:coarse)').matches)return;   // slow phone mid-gesture: wait for the exact solve when the zoom settles
+ // re-solve only when zoom moved >3% or the size tier changed
  const wait=Math.max(70,3*lsDur)-(performance.now()-lsAt);
  if(wait<=0)solveNow();else if(!lsTimer)lsTimer=setTimeout(()=>{lsTimer=0;layoutSoon()},wait)}
 function layoutSettle(){clearTimeout(lsTimer);lsTimer=0;if(typeof T==='undefined'||!T||!(T.k>0))return;if(bucketOf(T.k)!==lsK||tierOf(T.k)!==lsT)solveNow()}   // exact solve once zoom settles; panning never triggers it
